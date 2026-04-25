@@ -1,0 +1,7 @@
+project_id = "code-notebook"
+
+[functions.parse-snippet]
+verify_jwt = false
+
+[functions.tutor-snippet]
+verify_jwt = false
