@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/src/generated/prisma
+
+# SQLite local dev database
+/prisma/dev.db
+/prisma/dev.db-journal
+
+# User-uploaded media (directories are created lazily at runtime)
+/public/uploads

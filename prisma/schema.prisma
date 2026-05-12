@@ -1,0 +1,289 @@
+// English Hub schema
+// Self-contained SQLite + Prisma. No external services required.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---- Auth & Identity ----
+
+enum Role {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  passwordHash    String
+  callSign        String    @unique // tech-style username, monospace
+  displayName     String?
+  bio             String?
+  avatarUrl       String?
+  role            Role      @default(USER)
+  cefrLevel       String    @default("B1") // A1-C2
+  verified        Boolean   @default(false) // "Verified Expert" tick
+  muted           Boolean   @default(false)
+  mutedReason     String?
+  xp              Int       @default(0)
+  // skill scores 0-100 for radar chart
+  reading         Int       @default(20)
+  writing         Int       @default(20)
+  listening       Int       @default(20)
+  speaking        Int       @default(20)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  posts             Post[]
+  comments          Comment[]
+  likes             Like[]
+  audioSnippets     AudioSnippet[]
+  translations      TranslationEntry[]
+  debateEntries     DebateEntry[]
+  badges            UserBadge[]
+  tournamentEntries TournamentEntry[]
+  modActions        ModAction[]   @relation("Actor")
+  modActionsOnSelf  ModAction[]   @relation("Target")
+  xpEvents          XpEvent[]
+  sessions          Session[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ---- Social Feed ----
+
+model Post {
+  id        String    @id @default(cuid())
+  authorId  String
+  body      String
+  imageUrl  String?
+  hashtags  String    @default("") // space-separated #tags
+  createdAt DateTime  @default(now())
+  deleted   Boolean   @default(false)
+  author    User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  comments  Comment[]
+  likes     Like[]
+
+  @@index([createdAt])
+}
+
+model Comment {
+  id         String   @id @default(cuid())
+  postId     String
+  authorId   String
+  body       String
+  isCorrection Boolean @default(false) // "Correct This" comments
+  createdAt  DateTime @default(now())
+  deleted    Boolean  @default(false)
+  post       Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author     User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+}
+
+// ---- The Lab ----
+
+model TranslationChallenge {
+  id          String   @id @default(cuid())
+  weekOf      DateTime // ISO week start
+  prompt      String
+  sourceLang  String   @default("en") // "en" or "ar"
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  entries     TranslationEntry[]
+
+  @@index([weekOf])
+}
+
+model TranslationEntry {
+  id          String   @id @default(cuid())
+  challengeId String
+  userId      String
+  body        String
+  createdAt   DateTime @default(now())
+  challenge   TranslationChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([challengeId, userId])
+}
+
+model DebatePrompt {
+  id         String   @id @default(cuid())
+  dayOf      DateTime
+  title      String   // e.g. "Hamlet vs Macbeth"
+  description String
+  cefrLevel  String   // A2..C2
+  createdAt  DateTime @default(now())
+  entries    DebateEntry[]
+
+  @@index([dayOf])
+}
+
+model DebateEntry {
+  id          String   @id @default(cuid())
+  promptId    String
+  userId      String
+  character   String // chosen role
+  body        String
+  createdAt   DateTime @default(now())
+  prompt      DebatePrompt @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SlangPhrase {
+  id         String   @id @default(cuid())
+  formal     String
+  slang      String
+  context    String?
+  createdAt  DateTime @default(now())
+}
+
+// ---- Audio Hub ----
+
+model AudioSnippet {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  category    String   // Poetry, News, Daily Talk, etc
+  fileUrl     String   // path under /uploads/audio/...
+  durationSec Int?
+  verified    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+}
+
+// ---- XP & Badges ----
+
+enum XpReason {
+  POST
+  CORRECT
+  AUDIO
+  TOURNAMENT_WIN
+  ADMIN_ADJUST
+}
+
+model XpEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  delta     Int
+  reason    XpReason
+  note      String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Badge {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  description String
+  icon        String   // lucide icon name
+  awards      UserBadge[]
+}
+
+model UserBadge {
+  id        String   @id @default(cuid())
+  userId    String
+  badgeId   String
+  awardedAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge     Badge    @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId])
+}
+
+// ---- Tournaments ----
+
+enum TournamentStatus {
+  UPCOMING
+  LIVE
+  CLOSED
+}
+
+model Tournament {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  cefrLevel   String   // e.g. "B2"
+  prizePool   Int      @default(0)
+  startsAt    DateTime
+  endsAt      DateTime
+  status      TournamentStatus @default(UPCOMING)
+  createdAt   DateTime @default(now())
+  entries     TournamentEntry[]
+}
+
+model TournamentEntry {
+  id           String   @id @default(cuid())
+  tournamentId String
+  userId       String
+  score        Int      @default(0)
+  rank         Int?
+  joinedAt     DateTime @default(now())
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tournamentId, userId])
+}
+
+// ---- Moderation Logs ----
+
+enum ModActionType {
+  DELETE_POST
+  DELETE_COMMENT
+  MUTE_USER
+  UNMUTE_USER
+  VERIFY_USER
+  UNVERIFY_USER
+  VERIFY_AUDIO
+  AWARD_XP
+  AWARD_BADGE
+  SET_ROLE
+  CREATE_TOURNAMENT
+  CLOSE_TOURNAMENT
+}
+
+model ModAction {
+  id         String   @id @default(cuid())
+  actorId    String
+  targetId   String?  // user / post / etc
+  targetType String?  // "user", "post", "comment", "audio", "tournament"
+  action     ModActionType
+  note       String?
+  createdAt  DateTime @default(now())
+  actor      User     @relation("Actor", fields: [actorId], references: [id], onDelete: Cascade)
+  target     User?    @relation("Target", fields: [targetId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}
